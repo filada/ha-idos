@@ -214,7 +214,7 @@ content: |
     <tr style="border-bottom: 1px solid var(--divider-color);">
       <td style="padding: 4px;"><strong>{{ spoj.odjezd }}</strong></td>
       <td style="padding: 4px;">{{ spoj.linka | replace('Název Dopravce a.s.', '') | replace('Bus ', '') | regex_replace('H$', '') }}</td>
-      <td style="text-align: right; padding: 4px;">{{ '🟢 Včas' if spoj.zpozdeni == 'Bez zpoždění' else '🔴 ' + spoj.zpozdeni }}</td>
+      <td style="text-align: right; padding: 4px;">{{ '🟢 ' ~ spoj.zpozdeni if 'včas' in spoj.zpozdeni.lower() or 'bez zpoždění' in spoj.zpozdeni.lower() else '🔴 ' + spoj.zpozdeni }}</td>
     </tr>
     {%- endfor -%}
   </table>
