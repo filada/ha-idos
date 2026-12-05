@@ -111,13 +111,19 @@ class IdosOdjezdy(hass.Hass):
                 else "Spoj"
             )
 
-            delay_el = conn.find(class_="delay")
+            # Robustnější hledání zpoždění
+            delay_el = conn.find(class_=lambda x: x and 'delay' in x)
+            if not delay_el:
+               # Případně zkusíme najít element, kde je text o zpoždění
+               delay_el = conn.find(string=lambda t: t and 'zpoždění' in t.lower())
+
             if delay_el:
-              delay_text = delay_el.get_text(strip=True)
-              has_delay = True
+               delay_text = delay_el.get_text(strip=True) if hasattr(delay_el, 'get_text') else str(delay_el).strip()
+               has_delay = True
             else:
-              delay_text = "Bez zpoždění"
-              has_delay = False
+               delay_text = "Bez zpoždění"
+               has_delay = False
+
 
             parsed_list.append({
                 "odjezd": departure_time,
