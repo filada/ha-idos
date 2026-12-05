@@ -178,27 +178,41 @@ idos_odjezdy_app:
 
 3. Po uložení se skript automaticky spustí. Můžeš si to ověřit v Home Assistantu v **Nástroje pro vývojáře** → **Stavy**, kde vyhledáš entitu **`sensor.idos_odjezdy`**.
 
-## 🎨 Krok 5: Vytvoření karty na dashboardu
-
-Pro zobrazení nepoužíváme žádné externí karty z HACS (které často hlásí chybu `Custom element not found`), ale vestavěnou **Markdown kartu** v kombinaci s nativním prvkem `<ha-alert>` a HTML tabulkou.
+### 🎨 Krok 5: Vytvoření karty na dashboardu
+Pro zobrazení nepoužíváme žádné externí karty z HACS (které často hlásí chybu *Custom element not found*), ale vestavěnou Markdown kartu v kombinaci s nativním prvkem `<ha-alert>` a HTML tabulkou.
 
 1. Na svém dashboardu klikni vpravo nahoře na ikonu tužky (**Upravit dashboard**) → **+ Přidat kartu**.
 2. Vyber kartu **Markdown**.
-3. Klikni dole na **Zobrazit editor kódu** a vlož následující YAML kód (uprav si název trasy `Zastávka A → Zastávka B` a případně název svého dopravce v filtru `replace` pro kratší výpis):
+3. Klikni dole na **Zobrazit editor kódu** a vlož následující vylepšený YAML kód (uprav si název trasy `Zastávka A → Zastávka B` a případně název svého dopravce v filtru `replace` pro kratší výpis):
 
 ```yaml
 type: markdown
 content: |
   {% set zpozdeni = state_attr('sensor.idos_odjezdy', 'zpozdeni') %}
-  {% set je_vczas = (zpozdeni == 'Bez zpoždění') %}
+  {% set je_vczas = ('včas' in zpozdeni.lower() or 'bez zpoždění' in zpozdeni.lower()) %}
+
+  {% set z_list = zpozdeni | regex_findall('(\\d+)') %}
+  {% set zpozdeni_min = z_list[0] | int(0) if z_list is defined and z_list | length > 0 else 0 %}
+
   {% set hlavni_linka = state_attr('sensor.idos_odjezdy', 'linka') | replace('Název Dopravce a.s.', '') | replace('Bus ', 'Linka ') | regex_replace('H$', '') %}
   {% set odjezd_str = states('sensor.idos_odjezdy') %}
-  {% set odjezd_ts = today_at(odjezd_str) | as_timestamp %}
+
+  {% if zpozdeni_min > 0 %}
+    {% set ocekavany_ts = today_at(odjezd_str) | as_timestamp + (zpozdeni_min * 60) %}
+    {% set ocekavany_str = ocekavany_ts | timestamp_custom('%H:%M', true) %}
+    {% set odjezd_ts = ocekavany_ts %}
+  {% else %}
+    {% set ocekavany_str = odjezd_str %}
+    {% set odjezd_ts = today_at(odjezd_str) | as_timestamp %}
+  {% endif %}
+
   {% set minuty = ((odjezd_ts - now() | as_timestamp) / 60) | round(0, 'ceil') | int %}
   {% set spoje = state_attr('sensor.idos_odjezdy', 'dalsi_spoje') %}
+
   <ha-alert alert-type="{{ 'success' if je_vczas else 'error' }}">
     <strong>🚌 Zastávka A → Zastávka B</strong><br>
-    Odjezd: <strong><font size="5">{{ odjezd_str }}</font></strong>{% if minuty >= 0 %} <strong>({{ 'nyní' if minuty == 0 else 'za ' ~ minuty ~ ' min' }})</strong>{% endif %} • {{ hlavni_linka }}<br>
+    Odjezd: <strong><font size="5">{{ odjezd_str }}</font></strong> {% if zpozdeni_min > 0 %}→ Očekáváno: <strong>{{ ocekavany_str }}</strong>{% endif %}
+    {% if minuty >= 0 %} <strong>({{ 'nyní' if minuty == 0 else 'za ' ~ minuty ~ ' min' }})</strong>{% endif %} • {{ hlavni_linka }}<br>
     Stav: <strong>{{ zpozdeni }}</strong> <em>(aktualizováno {{ state_attr('sensor.idos_odjezdy', 'aktualizovano') }})</em>
   </ha-alert>
 
@@ -207,16 +221,25 @@ content: |
   <table width="100%" style="border-collapse: collapse;">
     <tr style="border-bottom: 1px solid var(--divider-color);">
       <th style="text-align: left; padding: 4px;">Odjezd</th>
+      <th style="text-align: left; padding: 4px;">Očekáváno</th>
       <th style="text-align: left; padding: 4px;">Linka</th>
       <th style="text-align: right; padding: 4px;">Stav</th>
     </tr>
-    {%- for spoj in spoje if spoj.odjezd != odjezd_str -%}
+    {%- if spoje is defined and spoje -%}
+      {%- for spoj in spoje if spoj.odjezd != odjezd_str -%}
+        {% set s_list = spoj.zpozdeni | regex_findall('(\\d+)') %}
+        {% set s_min = s_list[0] | int(0) if s_list is defined and s_list | length > 0 else 0 %}
+        {% set s_ocekavany_str = (today_at(spoj.odjezd) | as_timestamp + (s_min * 60)) | timestamp_custom('%H:%M', true) if s_min > 0 else spoj.odjezd %}
+        {% set s_stav_text = ('🟢 ' ~ spoj.zpozdeni) if ('včas' in spoj.zpozdeni.lower() or 'bez zpoždění' in spoj.zpozdeni.lower()) else ('🔴 ' + spoj.zpozdeni) %}
+        {% set s_linka_clean = spoj.linka | replace('Název Dopravce a.s.', '') | replace('Bus ', '') | regex_replace('H$', '') %}
     <tr style="border-bottom: 1px solid var(--divider-color);">
-      <td style="padding: 4px;"><strong>{{ spoj.odjezd }}</strong></td>
-      <td style="padding: 4px;">{{ spoj.linka | replace('Název Dopravce a.s.', '') | replace('Bus ', '') | regex_replace('H$', '') }}</td>
-      <td style="text-align: right; padding: 4px;">{{ '🟢 ' ~ spoj.zpozdeni if 'včas' in spoj.zpozdeni.lower() or 'bez zpoždění' in spoj.zpozdeni.lower() else '🔴 ' + spoj.zpozdeni }}</td>
+      <td style="padding: 4px;">{{ spoj.odjezd }}</td>
+      <td style="padding: 4px;"><strong>{{ s_ocekavany_str }}</strong></td>
+      <td style="padding: 4px;">{{ s_linka_clean }}</td>
+      <td style="text-align: right; padding: 4px;">{{ s_stav_text }}</td>
     </tr>
-    {%- endfor -%}
+      {%- endfor -%}
+    {%- endif -%}
   </table>
 ```
 
